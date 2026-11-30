@@ -89,4 +89,19 @@ trait RuleProcessingConstants {
    * larger datastructures)
    */
   val useEvaluatedOnlyRuleSetResults = "quality.useEvaluatedOnlyRuleSetResults"
+
+  /**
+   * By default, Spark uses eager CSE, on large rule suites this can dominate evaluation as all common subexpresions
+   * are evaluated irrespective of the need for a given row.  The lazy evaluation defers running the subexpressions
+   * until they are actually used.
+   */
+  val useLazyCSE = "quality.useLazyCSE"
+
+  /**
+   * Prints on the executors stdout the average time taken in total for a row, including eager common sub expression evaluation
+   * and the average processing cost after CSE has been run every X number of rows.
+   * On TriggerGrouped suites the times should be similar on large rulesuites without grouping it can have a significant gap.
+   * Evaluate useLazyCSE when the difference is large.
+   */
+  val statsEvery = "quality.statsEvery"
 }

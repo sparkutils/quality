@@ -1,7 +1,9 @@
 package org.apache.spark.sql.catalyst.expressions.codegen
 
+import com.sparkutils.quality.impl.util.LazySubExprCodeGen
 import com.sparkutils.quality.impl.util.ParameterInformation.isCodeGenParameterS
 import com.sparkutils.quality.impl.util.SeparateCompilation.Holder
+import com.sparkutils.quality.impl.util.LazySubExprCodeGen.{initialisationArray, isNullArray}
 import com.sparkutils.shim.codegen.SubExprCodeGen
 import org.apache.spark.sql.ClassicQualitySparkUtils.genParams
 import org.apache.spark.sql.ShimUtils
@@ -288,33 +290,73 @@ object QualityCodeGenUtils {
     blocks.toSeq
   }
 
+  private def lazyInit(ctx: CodegenContext, size: Int): String = {
+    val init = (v: String) => s"$v = new boolean[$size];"
+
+    ctx.addMutableState("boolean[]", initialisationArray, forceInline = true, useFreshName = false, initFunc = init)
+    ctx.addMutableState("boolean[]", isNullArray, forceInline = true, useFreshName = false, initFunc = init)
+
+    ctx.addMutableState("boolean[]", initialisationArray + "_default", forceInline = true, useFreshName = false, initFunc = init)
+    s"""
+      System.arraycopy(${initialisationArray}_default, 0, $initialisationArray, 0, $size);
+      System.arraycopy(${initialisationArray}_default, 0, $isNullArray, 0, $size);
+    """
+  }
+
   /**
    * Manage project vs wholestage exec, lambdas and subexpr, the function f is responsible for using the results
    *
    * @param ctx
    * @param fullChildren
+   * @param lazyGen when true sub expr code generation is lazy, suitable for large rulesuites
    * @param f children that have had FunNLambda.swap then swapBack applied, 2nd param is the subexpr 'pre' code, third
    *          signifies currentVars present rather than itr
    * @tparam R1
    * @tparam R2
    * @return
    */
-  def produceCode[R1,R2](ctx: CodegenContext, fullChildren: Seq[Expression])
+  def produceCode[R1,R2](ctx: CodegenContext, fullChildren: Seq[Expression], lazyGen: Boolean)
                         (f: (Seq[Expression], String, Boolean) => (R1, R2)): (R1, R2) = {
 
     // replace all usedAsLambda FunNs to make sure they cannot be turned into subexprs
     val lambdaSafeChildren = fullChildren.map(FunNLambda.swap)
 
     if (ctx.currentVars eq null) {
-      val subExpressionCode = QualityCodeGenUtils.nonWholeStageSubexpressionElimination(ctx, lambdaSafeChildren)
+      val subExpressionCode =
+        if (lazyGen) {
+          val direct = LazySubExprCodeGen.lazyNonWholeStageSubexpressionElimination(ctx, lambdaSafeChildren)
+          val lazyCode = lazyInit(ctx, ShimExprUtils.currentSubExprState(ctx).size)
+          s"""
+            $lazyCode
+            $direct
+          """
+        } else
+          QualityCodeGenUtils.nonWholeStageSubexpressionElimination(ctx, lambdaSafeChildren)
 
       // replace the original non-subExpr FunNs
       val children = lambdaSafeChildren.map(FunNLambda.swapBack)
 
       f(children, subExpressionCode, false)
     } else {
-      val subExprs = SubExprCodeGen.subexpressionEliminationForWholeStageCodegen(ctx, lambdaSafeChildren)
-      val subExpressionCode = ShimExprUtils.evaluateSubExprEliminationState(ctx, subExprs)
+      val subExprs =
+        if (lazyGen)
+          LazySubExprCodeGen.lazySubexpressionEliminationForWholeStageCodegen(ctx, lambdaSafeChildren)
+        else
+          SubExprCodeGen.subexpressionEliminationForWholeStageCodegen(ctx, lambdaSafeChildren)
+
+      val subExpressionCodeRaw = ShimExprUtils.evaluateSubExprEliminationState(ctx, subExprs).trim
+
+      val subExpressionCode =
+        if (lazyGen) {
+
+          val lazyCode = lazyInit(ctx, subExprs.states.size)
+          s"""
+            $lazyCode
+            $subExpressionCodeRaw
+          """
+
+        } else
+          subExpressionCodeRaw
 
       // replace the original non-subExpr FunNs
       val children = lambdaSafeChildren.map(FunNLambda.swapBack)
