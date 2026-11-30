@@ -7,6 +7,12 @@ tags:
 
 LTS' get explicit support, other interim versions may be supported as needed.
 
+??? warn "Shade cats.** when packaging for Databricks"
+    cats-kernel is often a higher version in Quality, used by rule serialisation,than Databricks.  The testshade packages
+    shade cats by default with the following rule, used also for testing:
+
+    > rule cats.** quality.cats.@1
+
 ## Testing out Quality via Notebooks
 
 You can use the appropriate runtime quality_testshade artefact jar (e.g. [DBR 18.3](https://s01.oss.sonatype.org/content/repositories/releases/com/sparkutils/quality_testshade_18.3.dbr_4.1_2.13/)) from maven to upload into your workspace / notebook env (or add via maven).  When using Databricks make sure to use the appropriate _Version.dbr builds.
@@ -95,6 +101,11 @@ The following test combinations are supported as of 0.2.1:
 
 Databricks 18 has been tested as of release__18.3.x-snapshot-photon-scala2.13__databricks__18.3.6__45cb28c__4b5aa99__jenkins__0774471__format-3 (search for spark.databricks.clusterUsageTags.sparkImageLabel on the environment spark properties page for the exact version your cluster uses)
 
+!!! note "Shading/Uber jar"
+    The last two combinations require users to correctly manage the shading and, as such, do not include the test jars or any of the jarjar handling.
+
+    See [connect](connect.md) for details on how the jars / libraries can be built, correctly shaded and more importantly how the server side can now evolve independently of your client application code.
+
 ## Running on Databricks Runtime 17.3 LTS
 
 Supported as of 0.1.3.1.  Only 0.2.0 supports connect and shared cluster, with extension, usage.
@@ -115,11 +126,6 @@ Supported as of 0.1.3.1.  Only 0.2.0 supports connect and shared cluster, with e
     ```
 
     before running any tests to stop an attempt to spawned jvm's (which is never needed with Databricks).
-
-!!! note "Shading/Uber jar"
-    The last two combinations require users to correctly manage the shading and, as such, do not include the test jars or any of the jarjar handling.
-
-    See [connect](connect.md) for details on how the jars / libraries can be built, correctly shaded and more importantly how the server side can now evolve independently of your client application code.
 
 ### Using Lakeguard / Shared Compute clusters with 0.2.0
 
