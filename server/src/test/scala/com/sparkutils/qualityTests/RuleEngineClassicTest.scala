@@ -38,7 +38,7 @@ class RuleEngineClassicTest extends SharedConnectTests with RuleEngineTestBase {
   }
 
   test("testSalience") {
-    evalCodeGensNoResolve {
+    evalCodeGens {
       funNRewrites {
         doTestSalience()
       }
