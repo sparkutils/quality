@@ -219,21 +219,15 @@ object ParameterInformation {
     isCodeGenParameterS(ctx)(p.name)
 
   private def exprValueMatches(expr: ExprValue, Name: String) =
-    if (expr eq null)
-      false
-    else
-      expr match {
-        case VariableValue(Name,_) => true
-        case GlobalValue(Name,_) => true
-        case _ => false
-      }
+    expr match {
+      case VariableValue(Name,_) => true
+      case GlobalValue(Name,_) => true
+      case _ => false
+    }
 
   def isCodeGenParameterS(ctx: CodegenContext)(Name: String): Boolean =
     (ctx.currentVars ne null) && ctx.currentVars.exists(ex =>
-      if (ex eq null)
-        false
-      else
-        exprValueMatches(ex.value, Name) || exprValueMatches(ex.isNull, Name)
+      exprValueMatches(ex.value, Name) || exprValueMatches(ex.isNull, Name)
     )
 
 }
@@ -434,12 +428,6 @@ case class ParameterInformation(paramsDef: String, paramsCall: String, arity: In
     else
       paramCallObject
 
-  def topLevelCall(str: String, outerParams: ParameterInformation) =
-    if (outerParams.topLevelRunnerParams.nonEmpty)
-      str + "," + outerParams.preppedTopLevel.map(_.name).mkString(",")
-    else
-      str
-
 }
 
 object Params {
@@ -480,12 +468,7 @@ object Params {
 
   def formatParams(ctx: CodegenContext, localA: Seq[ExprValue], additional: Seq[(VariableValue, Boolean)] = Seq.empty, callsKeepArrays: Boolean = false): ParameterInformation = {
 
-    def filterOutArrays(use: Seq[ExprValue]) = use.flatMap {
-      case a: VariableValue => Some((a, false))
-      case a: GlobalValue => Some((a, false))
-      case _ => None
-    }
-    def filterOutArraysB(use: Seq[(ExprValue,Boolean)]) = use.flatMap {
+    def filterOutArrays[T](use: Seq[T])(exp: T => (ExprValue, Boolean)) = use.map(exp).flatMap {
       case (a: VariableValue, b) => Some((a, b))
       case (a: GlobalValue, b) => Some((a, b))
       case _ => None
@@ -510,8 +493,8 @@ object Params {
 
     val a = localA ++ missingPairs
 
-    val filteredA = filterOutArrays(a)
-    val filteredAdditional = filterOutArraysB(additional)
+    val filteredA = filterOutArrays(a)((_, false))
+    val filteredAdditional = filterOutArrays(additional)(identity)
 
     val use = filteredA ++ filteredAdditional
 
