@@ -400,7 +400,7 @@ trait RuleEngineTestBase extends SharedPureConnectTests with Matchers {
     rawTestDataDF.write.mode(SaveMode.Overwrite).parquet(outputDir + "/tmp")
     val testDataDF = sparkSession.read.parquet(outputDir + "/tmp")
 
-    val outdf = testDataDF.selectExpr("product", "account", "subcode", " try_cast(subcode as bigint) sub1").//.repartition(2)
+    val outdf = testDataDF.selectExpr("product", "account", "subcode", "cast(subcode as bigint) sub1").
       withColumn("result", rerNested(testDataDF).getField("result")).
       drop("sub1").
       select("result.*","*").//, "nested.result.a as a").
