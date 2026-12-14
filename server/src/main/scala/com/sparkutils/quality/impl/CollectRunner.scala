@@ -248,7 +248,7 @@ trait CollectRunnerBase[T] extends Expression with NonSQLExpression with SplitCo
 
     val SeparateCompilation(clazz, fres, _) =
       SeparateCompilation.withSubExpressions(this,
-        Triggers.loadTriggerGrouper(extraConfig).useChildrenForRunner(children), outerCtx, ev, ruleSuite.id,
+        Triggers.loadTriggerGrouper(extraConfig).useChildrenForRunner(children.take(triggerCount)), outerCtx, ev, ruleSuite.id,
         topLevelCompilationUnit = true) {
       (ctx, ruleRunnerExpressionIdx, _) =>
 
@@ -526,11 +526,14 @@ case class CollectRunnerRunner(ruleSuite: RuleSuite, children: Seq[Expression], 
                                ) extends CollectRunnerBase[CollectRunnerRunner] {
 
   protected def withNewChildrenInternal(newChildren: IndexedSeq[Expression]): Expression = {
-    val r = copy(children = newChildren, audited = true)
-    if (!audited) {
-      r.performGroupingAuditDump()
-    }
-    r
+    val r = copy(children = newChildren)
+    if (!r.audited) {
+      if (r.performGroupingAuditDump())
+        r.copy(audited = true)
+      else
+        r
+    } else
+      r
   }
 
   override protected def doGenCode(ctx: CodegenContext, ev: ExprCode): ExprCode = doGenCodeI(ctx, ev)

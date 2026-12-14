@@ -1,19 +1,17 @@
 package com.sparkutils.quality.impl
 
+import com.sparkutils.quality.impl.RuleLogicUtils.anyToRuleResultIntGen
 import com.sparkutils.quality.impl.RuleSuiteHelpers.getContextOrSparkClassLoader
 import com.sparkutils.quality.impl.util.ExtraConfig.ConfigMapOps
-import com.sparkutils.quality.impl.util.SeparateCompilation.Holder
 import com.sparkutils.quality.impl.util.TopLevelBooleanSuiteBuilder.triggers
 import com.sparkutils.quality.impl.util._
-import com.sparkutils.quality.{QualityException, getConfig, groupProcessorKey}
-import com.sparkutils.shim.codegen.SubExprCodeGen
-import org.apache.spark.sql.ClassicQualitySparkUtils.{genParams, genParamsForNested}
+import com.sparkutils.quality.{QualityException, groupProcessorKey}
+import org.apache.spark.sql.ClassicQualitySparkUtils.genParamsForNested
 import org.apache.spark.sql.catalyst.expressions.codegen.Block.BlockHelper
 import org.apache.spark.sql.catalyst.expressions.codegen._
 import org.apache.spark.sql.catalyst.expressions.{Expression, GenericInternalRow}
-import org.apache.spark.sql.qualityFunctions.FunNLambda
 
-import scala.runtime.{AbstractFunction10, AbstractFunction9}
+import scala.runtime.AbstractFunction10
 
 trait LowestSalience {
   def lowestSalience: Int
@@ -50,9 +48,9 @@ case class Groups(groups: Seq[Group]) extends GroupOr {
 case class Trigger(expression: Expression, index: Int, salience: Int, outputExpression: Option[Expression] = None)
 
 case class Group(groupFilter: Expression, lowestSalience: Int, payload: GroupOr) extends LowestSalience {
-  def size = payload.size + 1
+  def size: Int = payload.size + 1
 
-  def optimisedSize = payload.optimisedSize + 1
+  def optimisedSize: Int = payload.optimisedSize + 1
 
   def groupFilters: Seq[Expression] = payload.groupFilters :+ groupFilter
 }
@@ -124,8 +122,8 @@ case class DefaultTriggerGrouper() extends TriggerGrouper {
               val body =
                 QualityCodeGenUtils.splitExpressions(ctx, exprFunc.map( p =>
                   p._2.apply(ctx, params, p._1.expression, false).code + s"${exprEnd()}\n")
-                  , runner.variableFuncGroup, exprFuncName, argPairs,
-                  foldFunctions =  _.mkString(s"${exprEnd()}\n", s";\n${exprEnd()}\n", ";")
+                  , runner.variablesPerFunc, exprFuncName, argPairs,
+                  foldFunctions = _.mkString(s"${exprEnd()}\n", s";\n${exprEnd()}\n", s";\n${exprEnd()}\n")
                 )
               body
             }
@@ -240,10 +238,10 @@ trait GroupBasedGrouper extends TriggerGrouper {
     val foldFunctions: Seq[String] => String =
       if (returnIfGroupSalienceCheckFalse)
         _.mkString("", earlyExit, ";")
-      // $COVERAGE-OFF$  // provided so it functionally works, but it's not clear why someone would use it
       else
+        // $COVERAGE-OFF$  // provided so it functionally works, but it's not clear why someone would use it
         _.mkString("", ";\n", ";")
-      // $COVERAGE-ON$
+        // $COVERAGE-ON$
 
     val body =
       QualityCodeGenUtils.splitExpressions(ctx, groupCalls.map(_._1 + s"\n"),
@@ -272,18 +270,16 @@ trait GroupBasedGrouper extends TriggerGrouper {
       // don't enter if the current salience is lower
       val allGroupExprs = groups.map(_.groupFilter)
 
-      def produceTriggerResult(ctx: CodegenContext, params: ParameterInformation, grpResult: String): TriggerResult = {
-        val (funName, clazzes, widerAdditionalParams) =
-          produceGroups(ctx, runner, additionalParams, prefix, exprEnd,
-            groupSalienceCheck, groupDepth + 1, simpleGrouper, map, params, groups,
-            returnIfGroupSalienceCheckFalse)
-
-        TriggerResult(Seq(funName).iterator, "", clazzes.flatten, widerAdditionalParams)
-      }
-
       val (body, clazzes, widerAdditionalParams) =
         produceGroupTriggers(ctx, runner, additionalParams,
-          groupSalienceCheck, group, produceTriggerResult, allGroupExprs,
+          groupSalienceCheck, group, produceGroupsResult(runner: Runner, additionalParams: Seq[(VariableValue, Boolean)], prefix: String,
+            exprEnd: () => Block, groupSalienceCheck: String => Block,
+            group: Group, simpleGrouper: DefaultTriggerGrouper,
+            map: Map[Int, (CodegenContext, ParameterInformation, Expression, Boolean) => Block],
+            groupDepth: Int, outerParams: ParameterInformation,
+            returnIfGroupSalienceCheckFalse: Boolean,
+            shouldReturn: String, groups: Seq[Group])
+          , allGroupExprs,
           returnIfGroupSalienceCheckFalse, shouldReturn, outerParams)
 
       (
@@ -292,14 +288,6 @@ trait GroupBasedGrouper extends TriggerGrouper {
           body
         ).code, clazzes, widerAdditionalParams)
     } { triggers =>
-
-      def produceTriggerResult(ctx: CodegenContext, params: ParameterInformation, grpResult: String): TriggerResult = {
-        SwitchGroups.groups(triggers).map(_.produceGroup(ctx, prefix, 0, map, params)).getOrElse {
-          simpleGrouper(ctx, runner, grpResult, additionalParams,
-            triggers.map(t => (t, map(t.index))), params, prefix, exprEnd, groupSalienceCheck,
-            returnIfGroupSalienceCheckFalse)
-        }
-      }
 
       val allGroupExprs = {
         triggers.flatMap {
@@ -310,12 +298,56 @@ trait GroupBasedGrouper extends TriggerGrouper {
 
       val (body, clazzes, widerAdditionalParams) =
         produceGroupTriggers(ctx, runner, additionalParams,
-          groupSalienceCheck, group, produceTriggerResult, allGroupExprs,
+          groupSalienceCheck, group,
+          produceTriggersResult(runner: Runner, additionalParams: Seq[(VariableValue, Boolean)], prefix: String,
+            exprEnd: () => Block, groupSalienceCheck: String => Block,
+            group: Group, simpleGrouper: DefaultTriggerGrouper,
+            map: Map[Int, (CodegenContext, ParameterInformation, Expression, Boolean) => Block],
+            groupDepth: Int, outerParams: ParameterInformation,
+            returnIfGroupSalienceCheckFalse: Boolean,
+            shouldReturn: String, triggers: Seq[Trigger]), allGroupExprs,
           returnIfGroupSalienceCheckFalse, shouldReturn, outerParams)
 
       (body.code, clazzes, widerAdditionalParams)
     }
   }
+
+  /**
+   * Override for custom group handling, otherwise delegates to produceGroups
+   */
+  def produceGroupsResult(runner: Runner, additionalParams: Seq[(VariableValue, Boolean)], prefix: String,
+                          exprEnd: () => Block, groupSalienceCheck: String => Block,
+                          group: Group, simpleGrouper: DefaultTriggerGrouper,
+                          map: Map[Int, (CodegenContext, ParameterInformation, Expression, Boolean) => Block],
+                          groupDepth: Int, outerParams: ParameterInformation,
+                          returnIfGroupSalienceCheckFalse: Boolean,
+                          shouldReturn: String, groups: Seq[Group])
+                         (ctx: CodegenContext, params: ParameterInformation, grpResult: String): TriggerResult = {
+    val (funName, clazzes, widerAdditionalParams) =
+      produceGroups(ctx, runner, additionalParams, prefix, exprEnd,
+        groupSalienceCheck, groupDepth + 1, simpleGrouper, map, params, groups,
+        returnIfGroupSalienceCheckFalse)
+
+    TriggerResult(Seq(funName).iterator, "", clazzes.flatten, widerAdditionalParams)
+  }
+
+  /**
+   * Override to customise a groups Trigger processing.  By default, attempts to call [[SwitchGroups.groups]] followed by
+   * [[SwitchGroups.produceGroup]] or falls through to the simpleGrouper when a switch is not possible.
+   */
+  def produceTriggersResult(runner: Runner, additionalParams: Seq[(VariableValue, Boolean)], prefix: String,
+                            exprEnd: () => Block, groupSalienceCheck: String => Block,
+                            group: Group, simpleGrouper: DefaultTriggerGrouper,
+                            map: Map[Int, (CodegenContext, ParameterInformation, Expression, Boolean) => Block],
+                            groupDepth: Int, outerParams: ParameterInformation,
+                            returnIfGroupSalienceCheckFalse: Boolean,
+                            shouldReturn: String, triggers: Seq[Trigger])
+                           (ctx: CodegenContext, params: ParameterInformation, grpResult: String): TriggerResult =
+    SwitchGroups.groups(triggers).map(_.produceGroup(ctx, prefix, 0, map, params)).getOrElse {
+      simpleGrouper(ctx, runner, grpResult, additionalParams,
+        triggers.map(t => (t, map(t.index))), params, prefix, exprEnd, groupSalienceCheck,
+        returnIfGroupSalienceCheckFalse)
+    }
 
   protected def returnIfSalience(groupSalienceCheck: String => Block, returnIfGroupSalienceCheckFalse: Boolean,
                                  shouldReturn: String, context: String, group: LowestSalience, block: Block): Block = {
@@ -400,13 +432,15 @@ trait GroupBasedGrouper extends TriggerGrouper {
 
     val eval = group.groupFilter.genCode(ctx)
 
+    val comp = anyToRuleResultIntGen(eval, compareToPassedInt = true)
+
     // if ruleEngine is used salience may need comparison, if it's expression or dq any comparison is meaningless
     (
       returnIfSalience(groupSalienceCheck, returnIfGroupSalienceCheckFalse,
         shouldReturn, s"filter ${group.groupFilter.toString}", group,
         code"""
         ${eval.code}
-        if ((!${eval.isNull}) && ${eval.value} ) {
+        if ((!${eval.isNull}) && $comp ) {
           ${expr.code}
         }
         """
@@ -461,7 +495,10 @@ object Triggers {
       try {
         Class.forName(name, false, getContextOrSparkClassLoader).newInstance().asInstanceOf[TriggerGrouper]
       } catch {
+        // no need to test
+        // $COVERAGE-OFF$
         case t: Throwable => throw QualityException(s"Could not load TriggerGrouper of name $name", t)
+        // $COVERAGE-ON$
       }
     impl
   }

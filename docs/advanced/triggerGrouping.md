@@ -13,7 +13,7 @@ and it's design is ideal for modeling Expressions, rows and having a clean optim
 ### Sub Expression Elimination is _slower_?
 
 Per point 1. above, Sub Expression Elimination runs for all Expressions within a stage this, in the case of the BigRules test,
-ends up with several 1000s of common sub expressions used throughout the 20k rules.  All of these sub expressions is evaluated
+ends up with several 1000s of common sub expressions used throughout the 20k rules.  All of these sub expressions are evaluated
 for each row, irrespective of whether or not they are even possible to be relevant for a row.  Picture, for example,
 
 ```sql
@@ -72,7 +72,7 @@ RuleEngineRunner also applies an early exit approach:
 - if a rule passes within a group of triggers it can early exit
 - if a rule has passed within a group of groups, the salience of the following groups is evaluated for possible early exit
 
-These approaches, with the TopLevelBooleanGrouper, led to the performance for the 20k "BigRule" per row test case to rise from 3.68ms per row to sub 0.03ms per row.
+These approaches, with the TopLevelBooleanGrouper, led to the performance for the 20k "BigRule" per row test case to increase from 3ms per row down to sub 0.03ms per row.
 
 ### Config Options
 

@@ -6,9 +6,12 @@ import com.sparkutils.quality.impl.{OverallResult, RuleSuiteHelpers, Runners}
 import com.sparkutils.qualityTests.RuleEngineTest.{rulesRaw, testData}
 import com.sparkutils.qualityTests.util.SharedPureConnectTests
 import com.sparkutils.testing.TestUtils.debug
-import org.apache.spark.sql.{DataFrame, ShimUtils, SparkSession}
+import org.apache.spark.sql.{DataFrame, SaveMode, ShimUtils, SparkSession}
 import org.apache.spark.sql.functions._
+import org.apache.spark.sql.types.StructType
 import org.scalatest.Matchers
+
+import java.util
 
 case class TestOn(product: String, account: String, subcode: Int)
 
@@ -129,6 +132,7 @@ trait RuleEngineTestBase extends SharedPureConnectTests with Matchers {
       val rr0 = res(0).ruleSuiteResults.ruleSetResults(Id(50,1)).ruleResults
       val rr0r = Seq(rr0(Id(100,1)), rr0(Id(200,1)))
       v3_5_and_above { // spark 3/3.1 don't actually respect the compilation flag
+        // NOTE - test will/may fail on dbr 18 shared setup as it's actually inCodeGen always and the client setup doesn't matter
         if (inCodegen) {
           rr0r shouldBe Seq(UnevaluatedRule, UnevaluatedRule)
         } else {
@@ -281,9 +285,177 @@ trait RuleEngineTestBase extends SharedPureConnectTests with Matchers {
     assert(res(5).contains(Seq((100, Seq(Posting("from", "4201"), Posting("to", "other_account1"))), justSeq)))
   }
 
+  import com.sparkutils.quality._
+  import org.apache.spark.sql.{Row, SparkSession}
+  import org.apache.spark.sql.functions._
+  import org.apache.spark.sql.types._
+
+  /* Constructs rules directly, with unique IDs and ascending first-match priority. */
+  private def suite(predicatesAndOutputs: Seq[(String, String)]): RuleSuite =
+    RuleSuite(Id(1, 1), Seq(RuleSet(Id(1, 1), predicatesAndOutputs.zipWithIndex.map {
+      case ((predicate, output), offset) =>
+        val index = offset + 1
+        Rule(Id(index, 1), ExpressionRule(predicate),
+          RunOnPassProcessor(index, Id(index, 1), OutputExpression(output)))
+    })))
+
+  /* Reproduces input 21 incorrectly selecting the final rule under generated execution.
+  *  Courtesy of Karthik Parameswaran */
+  def do159wrongMatchedRule(vpf: Int): Unit = {
+    val spark = sparkSession
+
+    val schema = new StructType().add("INPUT_ID", IntegerType).add("RAW_SELECTOR", IntegerType)
+    import scala.collection.JavaConverters._
+    val inputs = ( (1 to 56).map(index => Row(index, index)) :+ Row(57, null) ).asJava
+
+    val source = {
+      val t = spark.createDataFrame(inputs, schema)
+        .withColumn("SELECTOR", when(col("RAW_SELECTOR").isNotNull, col("RAW_SELECTOR") + lit(0)))
+        .withColumn("MATCHED_VALUE", lit(null).cast(StringType))
+        .withColumn("MATCHED_NUMBER", lit(null).cast(IntegerType))
+
+      if (inCodegen) {
+        t.repartition(4)
+      } else
+        t
+    }
+    val rules = suite((1 to 55).map { index =>
+      (if (index == 55) "TRUE" else s"SELECTOR = $index") ->
+        s"named_struct('MATCHED_VALUE', 'RULE_$index', 'MATCHED_NUMBER', $index)"
+    })
+    val output = new StructType().add("MATCHED_VALUE", StringType).add("MATCHED_NUMBER", IntegerType)
+
+    val df = source.select(col("INPUT_ID"),
+      ruleEngineRunner(rules,Some(output), variablesPerFunc = vpf).as("together")
+    ).select("INPUT_ID", "together.result.*")
+    //df.orderBy("input_id").show(56)
+
+    val rows = df.collect()
+
+    rows.foreach { row =>
+      val inputId = row.getAs[Int]("INPUT_ID")
+      val expected = math.min(inputId, 55)
+      row.getAs[String]("MATCHED_VALUE") shouldBe s"RULE_$expected"
+      row.getAs[Int]("MATCHED_NUMBER") shouldBe expected
+    }
+
+  }
+
+  /* Reproduces outer coalesce null flags leaking into separately compiled runner code.
+   * Courtesy of Karthik Parameswaran */
+  def do159Null(): Unit = {
+    val spark = sparkSession
+
+    val fillerNames = (1 to 40).map(index => s"EXTRA_$index")
+    val schema = StructType(Seq(StructField("RAW_LOG", StringType),
+      StructField("RAW_VALID", BooleanType), StructField("RAW_AMOUNT", DecimalType(20, 6))) ++
+      fillerNames.map(name => StructField(name, StringType)))
+
+    val data = Seq("", true, new java.math.BigDecimal("2.5")) ++ Seq.fill(40)(null)
+    val rawrows = new java.util.ArrayList[Row]()
+    rawrows.add(Row.fromSeq(data))
+
+    val source = spark.createDataFrame(rawrows, schema)
+
+    val coalesced = source.withColumn("PositionErrorLog", coalesce(col("RAW_LOG"), lit("")))
+      .withColumn("ValidPosition", coalesce(col("RAW_VALID"), lit(true)))
+    val derived = fillerNames.foldLeft(coalesced) { (frame, name) =>
+      frame.withColumn(name, coalesce(col(name), lit("")))
+    }
+    val output = new StructType().add("EclEffectiveInterestRate", DecimalType(20, 6))
+      .add("PositionErrorLog", StringType).add("ValidPosition", BooleanType)
+    val second = suite(Seq(
+      "ValidPosition = false" ->
+        "named_struct('EclEffectiveInterestRate', cast(0 as decimal(20,6)), 'PositionErrorLog', PositionErrorLog, 'ValidPosition', ValidPosition)",
+      "RAW_AMOUNT IS NOT NULL" ->
+        "named_struct('EclEffectiveInterestRate', RAW_AMOUNT / 100, 'PositionErrorLog', PositionErrorLog, 'ValidPosition', ValidPosition)",
+      "TRUE" ->
+        "named_struct('EclEffectiveInterestRate', cast(0 as decimal(20,6)), 'PositionErrorLog', PositionErrorLog, 'ValidPosition', ValidPosition)"))
+
+    val rows = derived.select(col("*"), ruleEngineRunner(second, Some(output)).as("second")).collect()
+    rows.length shouldBe 1
+  }
+
+  def do161VolatileDatabricksRewrite(): Unit = {
+    val rerNested = irules(
+      Seq((ExpressionRule("sub1 = 40"), RunOnPassProcessor(1000, Id(1040, 1),
+        OutputExpression("named_struct('a', 'on', 'sub1', sub1)"))),
+        (ExpressionRule("true"), RunOnPassProcessor(1002, Id(1043, 1),
+          OutputExpression("named_struct('a', '122', 'sub1', sub1)")))
+      ), compileEvals = false, transformRuleSuite = _.copy(id = Id(100000,10000))
+    )
+    val rerTop = irules(
+      Seq((ExpressionRule("product = 'edt'"), RunOnPassProcessor(1000, Id(1040, 1),
+        OutputExpression("named_struct('c', 'oh', 'sub1', sub1)"))),
+        (ExpressionRule("true"), RunOnPassProcessor(1002, Id(1043, 1),
+          OutputExpression("null")))
+      ), compileEvals = false
+    )
+
+    val rawTestDataDF = {
+      val s = sparkSession
+      import s.implicits._
+      testData.toDF()
+    }
+    rawTestDataDF.write.mode(SaveMode.Overwrite).parquet(outputDir + "/tmp")
+    val testDataDF = sparkSession.read.parquet(outputDir + "/tmp")
+
+    val outdf = testDataDF.selectExpr("product", "account", "subcode", "cast(subcode as bigint) sub1").
+      withColumn("result", rerNested(testDataDF).getField("result")).
+      drop("sub1").
+      select("result.*","*").//, "nested.result.a as a").
+      withColumn("result", rerTop(testDataDF).getField("result")).
+      drop("sub1").
+      select("result.*", "*")
+    // this filter is essential to triggering the failure
+      .filter("sub1 = 40")
+
+    //outdf.explain(true)
+
+    // the test is whether there is a compilation issue or not
+    outdf.collect()
+
+    /* the databricks plan shows heavy nesting on the failing case, which re-nests the rulerunners (the filter has top 1,1 nesting nested 100000,10000)
+
+== Optimized Logical Plan ==
+Project [result#1545.c AS c#1546, result#1545.sub1 AS sub1#1547L, a#1543, product#1536, account#1537, subcode#1538, result#1545]
++- Project [result#1542.a AS a#1543, product#1536, account#1537, subcode#1538, zerocodegen(RuleEngineRunner(Id(1,1))((product#1536 = edt), true, named_struct(c, oh, sub1, result#1542.sub1), null), RuleEngineRunner(Id(1,1))((product#1536 = edt), true, named_struct(c, oh, sub1, result#1542.sub1), null), false, false).result AS result#1545]
+   +- Project [product#1536, account#1537, subcode#1538, zerocodegen(RuleEngineRunner(Id(100000,10000))((sub1#1539L = 40), true, named_struct(a, on, sub1, sub1#1539L), named_struct(a, 122, sub1, sub1#1539L)), RuleEngineRunner(Id(100000,10000))((sub1#1539L = 40), true, named_struct(a, on, sub1, sub1#1539L), named_struct(a, 122, sub1, sub1#1539L)), false, false).result AS result#1542]
+      +- Project [product#1536, account#1537, subcode#1538, try_cast(subcode#1538 as bigint) AS sub1#1539L]
+         +- Filter (zerocodegen(RuleEngineRunner(Id(1,1))((product#1536 = edt), true, named_struct(c, oh, sub1, zerocodegen(RuleEngineRunner(Id(100000,10000))((subcode#1538 = 40), true, named_struct(a, on, sub1, try_cast(subcode#1538 as bigint)), named_struct(a, 122, sub1, try_cast(subcode#1538 as bigint))), RuleEngineRunner(Id(100000,10000))((subcode#1538 = 40), true, named_struct(a, on, sub1, try_cast(subcode#1538 as bigint)), named_struct(a, 122, sub1, try_cast(subcode#1538 as bigint))), false, false).result.sub1), null), RuleEngineRunner(Id(1,1))((product#1536 = edt), true, named_struct(c, oh, sub1, zerocodegen(RuleEngineRunner(Id(100000,10000))((subcode#1538 = 40), true, named_struct(a, on, sub1, try_cast(subcode#1538 as bigint)), named_struct(a, 122, sub1, try_cast(subcode#1538 as bigint))), RuleEngineRunner(Id(100000,10000))((subcode#1538 = 40), true, named_struct(a, on, sub1, try_cast(subcode#1538 as bigint)), named_struct(a, 122, sub1, try_cast(subcode#1538 as bigint))), false, false).result.sub1), null), false, false).result.sub1 = 40)
+            +- Relation [product#1536,account#1537,subcode#1538] parquet
+
+vs "with Volatile"
+
+== Optimized Logical Plan ==
+Project [result#1867.c AS c#1868, result#1867.sub1 AS sub1#1869L, a#1865, product#1858, account#1859, subcode#1860, result#1867]
++- Filter (isnotnull(result#1867.sub1) AND (result#1867.sub1 = 40))
+   +- Project [result#1864.a AS a#1865, product#1858, account#1859, subcode#1860, zerocodegen(RuleEngineRunner(Id(1,1))((product#1858 = edt), true, named_struct(c, oh, sub1, result#1864.sub1), null), RuleEngineRunner(Id(1,1))((product#1858 = edt), true, named_struct(c, oh, sub1, result#1864.sub1), null), false, false).result AS result#1867]
+      +- Project [product#1858, account#1859, subcode#1860, zerocodegen(RuleEngineRunner(Id(100000,10000))((sub1#1861L = 40), true, named_struct(a, on, sub1, sub1#1861L), named_struct(a, 122, sub1, sub1#1861L)), RuleEngineRunner(Id(100000,10000))((sub1#1861L = 40), true, named_struct(a, on, sub1, sub1#1861L), named_struct(a, 122, sub1, sub1#1861L)), false, false).result AS result#1864]
+         +- Project [product#1858, account#1859, subcode#1860, try_cast(subcode#1860 as bigint) AS sub1#1861L]
+            +- Relation [product#1858,account#1859,subcode#1860] parquet
+
+
+     */
+  }
+
+
 }
 
 class RuleEngineTest extends RuleEngineTestBase {
+
+  test("161 Databricks with filter ExprCode re-use rewrite") { evalCodeGensNoResolve {
+    do161VolatileDatabricksRewrite()
+  }}
+
+  test("159 global null pair") { evalCodeGensNoResolve {
+    do159Null()
+  } }
+
+  test("159 wrongMatchedRule") { evalCodeGensNoResolve {
+    do159wrongMatchedRule(40) // default
+    do159wrongMatchedRule(20) // grouping size would be 1, so early exit would not trigger per 159
+  } }
 
   test("testSimpleProductionRules Connect") { connectOnly{
     doSimpleProductionRules()

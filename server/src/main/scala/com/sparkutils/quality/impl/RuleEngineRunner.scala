@@ -318,7 +318,7 @@ private[quality] object RuleEngineRunnerUtils extends RuleEngineRunnerImports {
         } else {
           val eval = exp.genCode(ctx)
 
-          (eval.code, anyToRuleResultIntGen(eval.value, eval.isNull))
+          (eval.code, anyToRuleResultIntGen(eval))
         }
 
       val converted =
@@ -489,8 +489,8 @@ trait RuleEngineRunnerBase[T] extends NonSQLExpression with SplitCompilation wit
   protected def doGenCodeI(outerCtx:  _root_.org.apache.spark.sql.catalyst.expressions.codegen.CodegenContext, ev:  _root_.org.apache.spark.sql.catalyst.expressions.codegen.ExprCode): _root_.org.apache.spark.sql.catalyst.expressions.codegen.ExprCode = {
 
     val SeparateCompilation(clazz, fres, parameters) =
-      SeparateCompilation.withSubExpressions(this,
-        Triggers.loadTriggerGrouper(extraConfig).useChildrenForRunner(realChildren), outerCtx, ev, ruleSuite.id,
+      SeparateCompilation.withSubExpressions(this, // only one wins so no need to evaluate the outputs
+        Triggers.loadTriggerGrouper(extraConfig).useChildrenForRunner(realChildren.take(triggerCount)), outerCtx, ev, ruleSuite.id,
         topLevelCompilationUnit = true) {
       (ctx, ruleRunnerExpressionIdx, _) =>
 
@@ -630,11 +630,14 @@ case class RuleEngineRunner(ruleSuite: RuleSuite, children: Seq[Expression], use
   extends RuleEngineRunnerBase[RuleEngineRunner] {
 
   protected def withNewChildrenInternal(newChildren: IndexedSeq[Expression]): Expression = {
-    val r = copy(children = newChildren, audited = true)
-    if (!audited) {
-      r.performGroupingAuditDump()
-    }
-    r
+    val r = copy(children = newChildren)
+    if (!r.audited) {
+      if (r.performGroupingAuditDump())
+        r.copy(audited = true)
+      else
+        r
+    } else
+      r
   }
 
   override protected def doGenCode(ctx: CodegenContext, ev: ExprCode): ExprCode = doGenCodeI(ctx, ev)

@@ -109,7 +109,7 @@ trait RuleFolderRunnerBase[T] extends NonSQLExpression with SplitCompilation wit
 
   protected def doGenCodeI(outerCtx:  _root_.org.apache.spark.sql.catalyst.expressions.codegen.CodegenContext, ev:  _root_.org.apache.spark.sql.catalyst.expressions.codegen.ExprCode): _root_.org.apache.spark.sql.catalyst.expressions.codegen.ExprCode = {
     val SeparateCompilation(clazz, fres, _) = SeparateCompilation.withSubExpressions(
-      this, Triggers.loadTriggerGrouper(extraConfig).useChildrenForRunner(realChildren), outerCtx, ev, ruleSuite.id,
+      this, Triggers.loadTriggerGrouper(extraConfig).useChildrenForRunner(realChildren.take(triggerCount)), outerCtx, ev, ruleSuite.id,
       topLevelCompilationUnit = true) {
       (ctx, ruleRunnerExpressionIdx, _) =>
         val cacheApproach =
@@ -325,11 +325,14 @@ case class RuleFolderRunner(ruleSuite: RuleSuite, children: Seq[Expression], res
                                ) extends RuleFolderRunnerBase[RuleFolderRunner] {
 
   protected def withNewChildrenInternal(newChildren: IndexedSeq[Expression]): Expression = {
-    val r = copy(children = processNewChildren(newChildren), audited = true)
-    if (!audited) {
-      r.performGroupingAuditDump()
-    }
-    r
+    val r = copy(children = processNewChildren(newChildren))
+    if (!r.audited) {
+      if (r.performGroupingAuditDump())
+        r.copy(audited = true)
+      else
+        r
+    } else
+      r
   }
 
   override protected def doGenCode(ctx: CodegenContext, ev: ExprCode): ExprCode = doGenCodeI(ctx, ev)

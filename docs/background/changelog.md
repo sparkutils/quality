@@ -1,14 +1,55 @@
-### [0.2.0](https://github.com/sparkutils/quality/milestone/10?closed=1) <small>24th July, 2026</small>
+### [0.2.2](https://github.com/sparkutils/quality/milestone/15?closed=1) <small>25th November, 2026</small>
 
-This release migrates Spark 4 support to use AgnosticEncoders and removes EOL runtimes: 2.4 and DBR's 9.1, 10.4, 11.3, 13.1 and 14.0.  
+This patch release covers the following bugs:
 
-Spark runtimes 3, 3.1.3, 3.2.0, 3.2.1, 3.3.2 and 3.4.x are deprecated as are DBR's 12.2 and 13.3 and will be removed as of Quality version 0.3.0.
+#156 - Binary type support in rules and triggers 
+
+#159 - Support GlobalValues as parameters (e.g. coalesce in rules) and grouping logic fixes 
+
+> Special thanks to Karthik Parameswaran for the test cases
+
+#160 - integrateOutputExpressions incorrectly caches output expressions
+
+> Special thanks to Hirdesh Agarwal for the test case
+
+#161 - use Volatile shim to disable Databricks ExprCode re-write 
+
+> Databricks added nonVolatile in 15.4, #75 (0.1.3.1), which, unlike OSS, triggers both bad performance (due to multiple
+> re-runs of rules) and can trigger incorrect code gen when filters on fields threaded through multiple rule suites
+> are pushed down (causing incorrect nesting of rule suites via ExprCode and not Expression, breaking SeparateCompilation).
+> 
+> The use of nonVolatile = true in the Volatile shim forces similar query plans per OSS and could also speed up deeply chained
+> rules when running in Databricks.  OSS is unaffected as ProjectExec uses deterministic only.
+> 
+> Special thanks to Karthik Parameswaran for the original reproduction case
+
+### [0.2.1](https://github.com/sparkutils/quality/milestone/14?closed=1) <small>16th September, 2026</small>
+
+This small feature release adds the if_relevant function.
+
+#136 - if_relevant added, allowing a filter to choose which rules should trigger for a given row
+
+> Special thanks to Ievgenii Korniichuk for this contribution 
+
+#148 - integrate if_relevant and 'if' optimisations into TopLevelBooleanGrouper
+
+> if_relevant is converted to a test of both filter and condition, 'if' however gets both paths treated as two distinct rules.
+> Any nested 'if' branches are left -as-is- and only the first two branches are processed.
+
+### [0.2.0](https://github.com/sparkutils/quality/milestone/11?closed=1) <small>1st August, 2026</small>
+
+This release migrates Spark 4 support to use AgnosticEncoders and removes EOL runtimes: 2.4, 3 and DBR's 9.1, 10.4, 11.3, 13.1 and 14.0.  
+
+Spark runtimes 3.1.3, 3.2.0, 3.2.1, 3.3.2 and 3.4.x are deprecated as are DBR's 12.2 and 13.3 and will be removed as of Quality version 0.3.0.
 
 The optimisations added under #129 and #131 have also seen performance improvements across the board, particularly in
 large rule suites, the imaginatively named BigRules test case showing an improvement of 2m to write data with 20k rules audit results down to 24ms.
 
-In addition, all rule execution (including DQ) and results storage are optimised for the classic boolean triggers and for large test sets, typically around 30%.  Using the
-linear BigRules test (20k rules) has an in Quality row processing time of 3.68ms down from 5.03ms per row, a 37% improvement (via specialised Spark MapData and GenericArrayData types).
+In addition, all rule execution (including DQ) and results storage are optimised for the classic boolean triggers and
+for large test sets, providing a minimum of an around 30% performance boost.
+Using the linear BigRules test (20k rules), Quality now has a per row processing
+time of 2.6ms down from a 0.1.3.1 time of 6.17ms on Spark 4.  This, close to over 2x, improvement 
+on Spark 4 is also aided by specialised Spark MapData and GenericArrayData types.
 
 Sparkless is deprecated as of this release and will be removed in subsequent releases.
 
@@ -110,7 +151,9 @@ Sparkless is deprecated as of this release and will be removed in subsequent rel
 
 #143 - Support for Spark 4.2
 
-### [0.1.4](https://github.com/sparkutils/quality/milestone/10?closed=1) <small>24th February, 2026</small>
+#145 - Moved Runners to Nondeterministic, ensuring only one compiled runner instance per projection field is present
+
+### [0.1.4](https://github.com/sparkutils/quality/milestone/12?closed=1) <small>24th February, 2026</small>
 
 This release provides a new runner type - collectRunner and a new RuleResult type of ignoredRule.
 

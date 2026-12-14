@@ -4,12 +4,10 @@ import com.sparkutils.quality.VersionedId
 import com.sparkutils.quality.impl.RuleEngineRunnerUtils.CompilerTerms
 import com.sparkutils.quality.impl.util.ExtraConfig.ConfigMapOps
 import com.sparkutils.quality.impl.Runner
-import com.sparkutils.shim.codegen.SubExprCodeGen
 import org.apache.spark.sql.ClassicQualitySparkUtils.{genParams, genParamsForNested}
 import org.apache.spark.sql.catalyst.expressions.{Expression, Unevaluable}
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodeAndComment, CodeFormatter, CodeGenerator, CodegenContext, ExprCode, ExprValue, QualityCodeGenUtils, ShimExprUtils, VariableValue}
 import org.apache.spark.sql.catalyst.expressions.codegen.Block._
-import org.apache.spark.sql.qualityFunctions.FunNLambda
 import org.apache.spark.sql.types.DataType
 
 /**
@@ -284,7 +282,8 @@ object SeparateCompilation {
       }
       """
 
-    val initCode = splitGlobalSubExprs(ctx, ctx.initPartition(), name = "initCode", groupSize = 150)
+    val initCode = splitGlobalSubExprs(ctx, ctx.initPartition(), name = "initCode", groupSize = 150,
+      args = Seq(("int", "partitionIndex")) )
 
     // extra params global (outer ctx subexprs and state), must be after code gen and requires QualityCodeGenUtils.clone
     // to reflect/copy freshNames
@@ -396,9 +395,10 @@ object SeparateCompilation {
    * given we are already split for execution via params no args are needed for subexprs, groups in blocks of 250 to keep
    * the main apply functions JITable, then does a split call on them
    */
-  def splitGlobalSubExprs(ctx: CodegenContext, subExpressions: String, name: String = "subExprGroup", groupSize: Int = 250): String = {
+  def splitGlobalSubExprs(ctx: CodegenContext, subExpressions: String, name: String = "subExprGroup", groupSize: Int = 250,
+                          args: Seq[(String,String)] = Seq.empty): String = {
     val preGrouped = subExpressions.split(";").filter(_.nonEmpty).map(su => s"$su;")
-    QualityCodeGenUtils.splitExpressions(ctx, preGrouped.toSeq, groupSize, name, Seq.empty) // 250 chosen to leave headroom, 500 doesn't hit JIT either currently
+    QualityCodeGenUtils.splitExpressions(ctx, preGrouped.toSeq, groupSize, name, args) // 250 chosen to leave headroom, 500 doesn't hit JIT either currently
   }
 
 }
