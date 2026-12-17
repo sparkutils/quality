@@ -48,6 +48,17 @@ This patch release covers the following bugs:
 
 > Special thanks to Hirdesh Agarwal for the test case
 
+#161 - use Volatile shim to disable Databricks ExprCode re-write 
+
+> Databricks added nonVolatile in 15.4, #75 (0.1.3.1), which, unlike OSS, triggers both bad performance (due to multiple
+> re-runs of rules) and can trigger incorrect code gen when filters on fields threaded through multiple rule suites
+> are pushed down (causing incorrect nesting of rule suites via ExprCode and not Expression, breaking SeparateCompilation).
+> 
+> The use of nonVolatile = true in the Volatile shim forces similar query plans per OSS and could also speed up deeply chained
+> rules when running in Databricks.  OSS is unaffected as ProjectExec uses deterministic only.
+> 
+> Special thanks to Karthik Parameswaran for the original reproduction case
+
 ### [0.2.1](https://github.com/sparkutils/quality/milestone/14?closed=1) <small>16th September, 2026</small>
 
 This small feature release adds the if_relevant function.

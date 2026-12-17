@@ -6,7 +6,7 @@ import com.sparkutils.quality.impl.{OverallResult, RuleSuiteHelpers, Runners}
 import com.sparkutils.qualityTests.RuleEngineTest.{rulesRaw, testData}
 import com.sparkutils.qualityTests.util.SharedPureConnectTests
 import com.sparkutils.testing.TestUtils.debug
-import org.apache.spark.sql.{DataFrame, ShimUtils, SparkSession}
+import org.apache.spark.sql.{DataFrame, SaveMode, ShimUtils, SparkSession}
 import org.apache.spark.sql.functions._
 import org.apache.spark.sql.types.StructType
 import org.scalatest.Matchers
@@ -376,9 +376,77 @@ trait RuleEngineTestBase extends SharedPureConnectTests with Matchers {
     rows.length shouldBe 1
   }
 
+  def do161VolatileDatabricksRewrite(): Unit = {
+    val rerNested = irules(
+      Seq((ExpressionRule("sub1 = 40"), RunOnPassProcessor(1000, Id(1040, 1),
+        OutputExpression("named_struct('a', 'on', 'sub1', sub1)"))),
+        (ExpressionRule("true"), RunOnPassProcessor(1002, Id(1043, 1),
+          OutputExpression("named_struct('a', '122', 'sub1', sub1)")))
+      ), compileEvals = false, transformRuleSuite = _.copy(id = Id(100000,10000))
+    )
+    val rerTop = irules(
+      Seq((ExpressionRule("product = 'edt'"), RunOnPassProcessor(1000, Id(1040, 1),
+        OutputExpression("named_struct('c', 'oh', 'sub1', sub1)"))),
+        (ExpressionRule("true"), RunOnPassProcessor(1002, Id(1043, 1),
+          OutputExpression("null")))
+      ), compileEvals = false
+    )
+
+    val rawTestDataDF = {
+      val s = sparkSession
+      import s.implicits._
+      testData.toDF()
+    }
+    rawTestDataDF.write.mode(SaveMode.Overwrite).parquet(outputDir + "/tmp")
+    val testDataDF = sparkSession.read.parquet(outputDir + "/tmp")
+
+    val outdf = testDataDF.selectExpr("product", "account", "subcode", "cast(subcode as bigint) sub1").
+      withColumn("result", rerNested(testDataDF).getField("result")).
+      drop("sub1").
+      select("result.*","*").//, "nested.result.a as a").
+      withColumn("result", rerTop(testDataDF).getField("result")).
+      drop("sub1").
+      select("result.*", "*")
+    // this filter is essential to triggering the failure
+      .filter("sub1 = 40")
+
+    //outdf.explain(true)
+
+    // the test is whether there is a compilation issue or not
+    outdf.collect()
+
+    /* the databricks plan shows heavy nesting on the failing case, which re-nests the rulerunners (the filter has top 1,1 nesting nested 100000,10000)
+
+== Optimized Logical Plan ==
+Project [result#1545.c AS c#1546, result#1545.sub1 AS sub1#1547L, a#1543, product#1536, account#1537, subcode#1538, result#1545]
++- Project [result#1542.a AS a#1543, product#1536, account#1537, subcode#1538, zerocodegen(RuleEngineRunner(Id(1,1))((product#1536 = edt), true, named_struct(c, oh, sub1, result#1542.sub1), null), RuleEngineRunner(Id(1,1))((product#1536 = edt), true, named_struct(c, oh, sub1, result#1542.sub1), null), false, false).result AS result#1545]
+   +- Project [product#1536, account#1537, subcode#1538, zerocodegen(RuleEngineRunner(Id(100000,10000))((sub1#1539L = 40), true, named_struct(a, on, sub1, sub1#1539L), named_struct(a, 122, sub1, sub1#1539L)), RuleEngineRunner(Id(100000,10000))((sub1#1539L = 40), true, named_struct(a, on, sub1, sub1#1539L), named_struct(a, 122, sub1, sub1#1539L)), false, false).result AS result#1542]
+      +- Project [product#1536, account#1537, subcode#1538, try_cast(subcode#1538 as bigint) AS sub1#1539L]
+         +- Filter (zerocodegen(RuleEngineRunner(Id(1,1))((product#1536 = edt), true, named_struct(c, oh, sub1, zerocodegen(RuleEngineRunner(Id(100000,10000))((subcode#1538 = 40), true, named_struct(a, on, sub1, try_cast(subcode#1538 as bigint)), named_struct(a, 122, sub1, try_cast(subcode#1538 as bigint))), RuleEngineRunner(Id(100000,10000))((subcode#1538 = 40), true, named_struct(a, on, sub1, try_cast(subcode#1538 as bigint)), named_struct(a, 122, sub1, try_cast(subcode#1538 as bigint))), false, false).result.sub1), null), RuleEngineRunner(Id(1,1))((product#1536 = edt), true, named_struct(c, oh, sub1, zerocodegen(RuleEngineRunner(Id(100000,10000))((subcode#1538 = 40), true, named_struct(a, on, sub1, try_cast(subcode#1538 as bigint)), named_struct(a, 122, sub1, try_cast(subcode#1538 as bigint))), RuleEngineRunner(Id(100000,10000))((subcode#1538 = 40), true, named_struct(a, on, sub1, try_cast(subcode#1538 as bigint)), named_struct(a, 122, sub1, try_cast(subcode#1538 as bigint))), false, false).result.sub1), null), false, false).result.sub1 = 40)
+            +- Relation [product#1536,account#1537,subcode#1538] parquet
+
+vs "with Volatile"
+
+== Optimized Logical Plan ==
+Project [result#1867.c AS c#1868, result#1867.sub1 AS sub1#1869L, a#1865, product#1858, account#1859, subcode#1860, result#1867]
++- Filter (isnotnull(result#1867.sub1) AND (result#1867.sub1 = 40))
+   +- Project [result#1864.a AS a#1865, product#1858, account#1859, subcode#1860, zerocodegen(RuleEngineRunner(Id(1,1))((product#1858 = edt), true, named_struct(c, oh, sub1, result#1864.sub1), null), RuleEngineRunner(Id(1,1))((product#1858 = edt), true, named_struct(c, oh, sub1, result#1864.sub1), null), false, false).result AS result#1867]
+      +- Project [product#1858, account#1859, subcode#1860, zerocodegen(RuleEngineRunner(Id(100000,10000))((sub1#1861L = 40), true, named_struct(a, on, sub1, sub1#1861L), named_struct(a, 122, sub1, sub1#1861L)), RuleEngineRunner(Id(100000,10000))((sub1#1861L = 40), true, named_struct(a, on, sub1, sub1#1861L), named_struct(a, 122, sub1, sub1#1861L)), false, false).result AS result#1864]
+         +- Project [product#1858, account#1859, subcode#1860, try_cast(subcode#1860 as bigint) AS sub1#1861L]
+            +- Relation [product#1858,account#1859,subcode#1860] parquet
+
+
+     */
+  }
+
+
 }
 
 class RuleEngineTest extends RuleEngineTestBase {
+
+  test("161 Databricks with filter ExprCode re-use rewrite") { evalCodeGensNoResolve {
+    do161VolatileDatabricksRewrite()
+  }}
 
   test("159 global null pair") { evalCodeGensNoResolve {
     do159Null()
