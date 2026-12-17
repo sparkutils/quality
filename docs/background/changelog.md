@@ -30,7 +30,7 @@ Support OSS Spark 3.4 and Databricks 14.3 is now deprecated and will be removed 
 > with lazy CSE being only 55% (1.8x faster) of the row evaluation time over the default Spark eager evaluation.
 > 
 > While this can be combined with TopLevelBooleanGrouper it may be slower depending on the grouping logic
-> testing throughput via statsEvery can help choose the right setting.
+> testing throughput via statsEvery can help choose the right setting. 
 
 #38 - resolveWith support for folding re-instated
 
