@@ -12,7 +12,7 @@ import org.apache.spark.sql.catalyst.expressions.codegen.ShimExprUtils
 import org.apache.spark.sql.catalyst.expressions.codegen.CodeGenerator.{GENERATED_CLASS_SIZE_THRESHOLD, JAVA_BOOLEAN, javaType}
 import org.apache.spark.sql.catalyst.expressions.{EquivalentExpressions, Expression}
 import org.apache.spark.sql.internal.SQLConf
-import org.apache.spark.sql.qualityFunctions.FunNLambda
+import org.apache.spark.sql.qualityFunctions.{FunNLambda, LambdaCompilationUtils}
 
 import java.lang.reflect.Method
 import scala.collection.mutable
@@ -79,6 +79,7 @@ object QualityCodeGenUtils {
     val outerFresh = freshNameIds.invoke(ctx).asInstanceOf[mutable.HashMap[String, Int]]
     thisFresh.++=(outerFresh)
 
+    LambdaCompilationUtils.copyLambdas(ctx, thisCtx)
     thisCtx
   }
 

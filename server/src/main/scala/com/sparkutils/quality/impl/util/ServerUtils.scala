@@ -8,6 +8,7 @@ import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.codegen.QualityCodeGenUtils.{isProbablyLocalCompilationScope, isProbablyLocalScope}
 import org.apache.spark.sql.catalyst.expressions.codegen._
 import org.apache.spark.sql.catalyst.expressions.{BinaryExpression, Expression, Literal, UnaryExpression, Unevaluable}
+import org.apache.spark.sql.qualityFunctions.LambdaCompilationUtils
 import org.apache.spark.sql.types.{BooleanType, DataType, StructType}
 
 sealed trait LookupType {
@@ -491,7 +492,10 @@ object Params {
       else
         Seq.empty
 
-    val a = localA ++ missingPairs
+    // #162 Spark 4.3 introduces lambda compilation
+    val lambdas = LambdaCompilationUtils.lambdasFromContext(ctx)
+
+    val a = localA ++ missingPairs ++ lambdas
 
     val filteredA = filterOutArrays(a)((_, false))
     val filteredAdditional = filterOutArrays(additional)(identity)

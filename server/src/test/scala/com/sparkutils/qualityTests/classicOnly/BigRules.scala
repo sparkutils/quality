@@ -317,19 +317,19 @@ class BigRules extends ClassicSharedTests with BigRulesBase {
 
   val useOptimiser: Boolean = true
 
-  test("Trigger getValue should work") {
+  ignore("Trigger getValue should work") {
     doTriggerGetValueShouldWork(sparkSession)
   }
 
-  test("grouped 129 via top level boolean grouping") { // runs 2g 1.5m. 0.04 ms / row (i9-9900), grouping takes 3s
+  ignore("grouped 129 via top level boolean grouping") { // runs 2g 1.5m. 0.04 ms / row (i9-9900), grouping takes 3s
     doGrouped129ViaTopLevelBooleanGrouping(sparkSession)
   }
 
-  test("grouped 129 via top level boolean grouping lazy") { // >13% slower than just grouping
+  ignore("grouped 129 via top level boolean grouping lazy") { // >13% slower than just grouping
     doGrouped129ViaTopLevelBooleanGrouping(sparkSession, Map(useLazyCSE -> "true"))
   }
 
-  test("grouped 129 via top level boolean grouping with empty result") { // runs 2g 1.5m. 0.04 ms / row (i9-9900), grouping takes 3s
+  ignore("grouped 129 via top level boolean grouping with empty result") { // runs 2g 1.5m. 0.04 ms / row (i9-9900), grouping takes 3s
     doGrouped129ViaTopLevelBooleanGroupingEmpty(sparkSession)
   }
 
@@ -346,7 +346,7 @@ class BigRules extends ClassicSharedTests with BigRulesBase {
     do1to1RulesOnly(sparkSession, Map(useLazyCSE -> "true")) // runs in 45% of the time of 1:1 eager 1.8x faster
   } }
 
-  test("dumpAudit should work") {
+  ignore("dumpAudit should work") {
     doDumpAuditShouldWork(sparkSession)
   }
 

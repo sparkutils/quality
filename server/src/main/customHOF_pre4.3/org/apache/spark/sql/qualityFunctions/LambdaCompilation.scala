@@ -6,7 +6,6 @@ import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.codegen.Block.BlockHelper
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodeGenerator, CodegenContext, CodegenFallback, ExprCode}
 import org.apache.spark.sql.catalyst.expressions.{Attribute, ExprId, Expression, HigherOrderFunction, LambdaFunction, LeafExpression, NamedExpression, NamedLambdaVariable}
-import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.DataType
 
 /**
@@ -100,6 +99,12 @@ case class NamedLambdaVariableCodeGen(
  *   quality.lambdaHandlers=org.apache.spark.sql.qualityFunctions.FunN=org.apache.spark.sql.qualityFunctions.DoCodegenFallbackHandler
  */
 object LambdaCompilationUtils {
+
+  def copyLambdas(from: CodegenContext, to: CodegenContext): Unit = {
+
+  }
+
+  def lambdasFromContext(ctx: CodegenContext): Seq[ExprValue] = Seq.empty
 
   trait LambdaCompilationHandler {
     /**
