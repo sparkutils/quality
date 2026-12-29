@@ -95,7 +95,7 @@ case class MapTransform(argument: Expression, key: Expression, function: Express
     if (index > -1) {
       val theValue = theMap.valueArray().array(index)
       elementVar.value.set(theValue)
-      val theRes = function.eval(inputRow)
+      val theRes = functionsForEval.head.eval(inputRow)
       if (theRes != null) {
         theMap.valueArray().update(index, theRes)
       }
@@ -107,7 +107,7 @@ case class MapTransform(argument: Expression, key: Expression, function: Express
       val keyAr = theMap.keyArray().array
       val valAr = theMap.valueArray().array
       elementVar.value.set(zero)
-      val theRes = function.eval(inputRow)
+      val theRes = functionsForEval.head.eval(inputRow)
       val toAdd = if (theRes == null) zero else theRes
 
       new ArrayBasedMapData(new GenericArrayData(keyAr :+ theKey), new GenericArrayData(valAr :+ toAdd) )

@@ -26,7 +26,7 @@ case class GroupResultsWithProcess(arguments: Seq[Expression], function: Express
         case nlvg: NamedLambdaVariableCodeGen => nlvg.value = a
       }
 
-    function.eval(row)
+    functionsForEval.head.eval(row)
   }
 
   override def withFunction(function: Expression): HigherOrderFunction with Binder = copy(function = function)
