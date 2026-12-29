@@ -5,7 +5,7 @@ import org.apache.spark.internal.Logging
 import org.apache.spark.sql.ShimUtils
 import org.apache.spark.sql.catalyst.InternalRow
 import org.apache.spark.sql.catalyst.expressions.codegen.{CodegenContext, ExprCode}
-import org.apache.spark.sql.catalyst.expressions.{Expression, Literal, Nondeterministic, UnaryExpression, Unevaluable}
+import org.apache.spark.sql.catalyst.expressions.{Expression, Literal, NamedLambdaVariable, Nondeterministic, UnaryExpression, Unevaluable}
 import org.apache.spark.sql.types.DataType
 
 /**
@@ -37,11 +37,14 @@ case class ZeroCodeGen(child: Expression, realChild: Expression, on32: Boolean =
 
   override def dataType: DataType = realChild.dataType
 
-  protected def withNewChildInternal(newChild: Expression): Expression =
-    if ((!wrapped && newChild.collect{
+  protected def withNewChildInternal(newChild: Expression): Expression = {
+    val collected = newChild.collect{
       case u: Unevaluable => u
-      case s if ShimUtils.isStateful(s) => s  // stateful can't be known in advance so it must be handled here
-    }.nonEmpty) || on32) // remove in 0.3.0 when we drop 3.2, 3.2 puts the apply call into a subexpression and doesn't pass params as well Literal doesn't have any
+      case s if ShimUtils.isStateful(s) && !s.isInstanceOf[NamedLambdaVariable] =>
+        s  // stateful can't be known in advance so it must be handled here, SPARK-58204 has nlvs always Stateful
+    }
+
+    if ((!wrapped && collected.nonEmpty) || on32) // remove in 0.3.0 when we drop 3.2, 3.2 puts the apply call into a subexpression and doesn't pass params as well Literal doesn't have any
       copy(child = newChild, realChild = newChild)
     else  // hopefully late enough to not be an issue to swap a nullable, the below match is a safeguard
       if (wrapped)
@@ -53,5 +56,6 @@ case class ZeroCodeGen(child: Expression, realChild: Expression, on32: Boolean =
       // $COVERAGE-ON$
       else
         copy(child = Literal(null, newChild.dataType), realChild = newChild, wrapped = true)
+  }
 
 }
