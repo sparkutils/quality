@@ -177,6 +177,11 @@ here the user function retLambda returns the plus with 3 arity applied over a an
 
 ## Controlling compilation - Tweaking the Quality Optimisations
 
+!!! note "4.3 / Databricks 19 directly support compilation"
+    As of 4.3 Quality leverages the in-built Spark compilation approach instead of its own.  As such all configuration is ignored and LambdaCompilationHandlers are deprecated will not compile
+
+    NB - There is a negligable performance penalty due AtomicReference writes, which are removed pre 4.3.
+
 Normal Spark LambdaFunctions, NamedLambdaVariable and HigherOrderFunctions aren't compiled, this is - in part - due to the nature of having to thread the lambda variables across the Expression tree and calling bind.
 
 At the time of codegen bind has already been called however so the code is free to create a new tree just for compilation.  Quality makes use of this and replaces all NamedLambdaVariables expressions with a simple variable in the generated code.

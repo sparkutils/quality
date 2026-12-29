@@ -34,6 +34,8 @@ Support OSS Spark 3.4 and Databricks 14.3 is now deprecated and will be removed 
 
 #38 - resolveWith support for folding re-instated
 
+#162 - Spark 4.3 and Databricks 19 support added
+
 ### [0.2.2](https://github.com/sparkutils/quality/milestone/15?closed=1) <small>25th November, 2026</small>
 
 This patch release covers the following bugs:

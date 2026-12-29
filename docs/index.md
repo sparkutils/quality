@@ -19,7 +19,8 @@ Your rules are just versioned data, store them wherever convenient, use them by 
 
 * :new:{.pulseABit} Rule suite templates - derive and override rules to simplify repetitive configuration
 * :new:{.pulseABit} Named projector - use rule suites to define projections
-* :new:{.pulseABit} Lazy CSE - an experimental optimisation for large rule suites with a high number of common sub-expressions 
+* :new:{.pulseABit} Lazy CSE - an experimental optimisation for large rule suites with a high number of common sub-expressions
+* :new:{.pulseABit} Spark 4.3 and Databricks 19 support added
 
 Rules are evaluated lazily during Spark actions, such as writing a row, with results saved in a single predictable column.
 

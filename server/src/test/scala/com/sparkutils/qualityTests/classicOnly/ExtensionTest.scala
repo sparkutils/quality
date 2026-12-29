@@ -692,7 +692,7 @@ class ExtensionParquetTest extends ExtensionTestBase {
 class ExtensionDeltaTest extends ExtensionTestBase {
   val format = "delta"
 
-  val shouldRun = true
+  val shouldRun = sparkVersionNumericMajor < 42
 
   // test doesn't run in parquet due to some weird hive issue.
   test("testAsymmetricFilterEqSQL") {

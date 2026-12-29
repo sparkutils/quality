@@ -176,14 +176,6 @@ all Quality test batches completed
 * Any use of Spark Classic / catalyst internals on a shared cluster can trigger very wierd issues such as Verify or ImplementationChanged Errors.
 * A number of stacks will seemingly flash in the output window after starting a cell in the notebooks, this seems unrelated to Quality.
 
-## Running on Databricks Runtime 12.2 LTS
-
-DBR 12.2 backports at least [SPARK-41049](https://issues.apache.org/jira/browse/SPARK-41049) from 3.4 so the base build is closer to 3.4 than the advertised 3.3.2.  Building/Testing against 3.3.0 is the preferred approach for maximum compatibility.
-
-## Running on Databricks Runtime 13.3 LTS
-
-13.3 backports yet more 3.5 so the 13.3.dbr build must be used.
-
 ## Running on Databricks Runtime 14.3 LTS
 
 14.3, in addition to the 14.2 StaticInvoke and ResolveReferences changes also implements a new VarianceChecker that requires a new 14.3.dbr runtime.
