@@ -264,7 +264,9 @@ trait Binder extends HigherOrderFunctionLike {
   def withFunction(function: Expression): HigherOrderFunction with Binder
   def argsToBind: Seq[Expression]
 
-  @transient lazy val LambdaFunction(lambdaFunction, elementNamedVariables, _) = function
+  def lambdaFunction = functionsForEval.head
+
+  @transient lazy val LambdaFunction(_, elementNamedVariables, _) = function
   @transient lazy val elementVars = elementNamedVariables
 
   protected def bindInternal(f: (Expression, Seq[(DataType, Boolean)]) => LambdaFunction): HigherOrderFunction = {

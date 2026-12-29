@@ -36,7 +36,7 @@ case class FunN(arguments: Seq[Expression], function: Expression, name: Option[S
       }
     }
 
-    function.eval(inputRow)
+    lambdaFunction.eval(inputRow)
   }
 
   override def checkInputDataTypes(): TypeCheckResult = TypeCheckResult.TypeCheckSuccess
@@ -54,8 +54,6 @@ case class FunN(arguments: Seq[Expression], function: Expression, name: Option[S
    */
   def doActualGenCode(ctx: CodegenContext, ev: ExprCode): ExprCode = {
     ctx.references += this
-    val funExpressionIdx = ctx.references.size - 1
-    val funClassName = classOf[FunN].getName
     val args = arguments.map(_.genCode(ctx))
 
     ctx.withLambdaVars(elementVars.map(_.asInstanceOf[NamedLambdaVariable]), nlvs => {
@@ -71,11 +69,14 @@ case class FunN(arguments: Seq[Expression], function: Expression, name: Option[S
 
             val atomicAssign = assignAtomic(elementAtomic, elementCode.value,
               elementCode.isNull, elementVar.nullable)
+            val boxed = CodeGenerator.boxedType(elementVar.dataType)
 
             val snippet = s"""
-               // gen the arg code
+               // gen the arg code LambdaVariable - ${elementVar.name}
                ${arg.code}
-               ${elementCode.value} = ${arg.value};
+               if (!${arg.isNull}) {
+                 ${elementCode.value} = ($boxed) ${arg.value};
+               }
                ${
                  if (elementVar.nullable)
                    s"""

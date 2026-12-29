@@ -37,7 +37,7 @@ case class FunN(arguments: Seq[Expression], function: Expression, name: Option[S
       }
     }
 
-    function.eval(inputRow)
+    lambdaFunction.eval(inputRow)
   }
 
   override def checkInputDataTypes(): TypeCheckResult = TypeCheckResult.TypeCheckSuccess
