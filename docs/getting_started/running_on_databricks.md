@@ -82,9 +82,9 @@ all Quality test batches completed
 
 ## Running on Databricks Runtime 19
 
-As of 0.2.1 running the 18.3 build runs on Databricks 19 (noted as of release__19.x-snapshot-photon-scala2.13__databricks__19.6.5__ae9b8c9__85f51ee__jenkins__2aecd0d__format-3).
+The 19.dbr runtime, as of 30.12.26 against release__19.x-snapshot-photon-scala2.13__databricks__19.19.8__532eb16__3a20e9d__jenkins__f30fee2__format-3, has been tested on Databricks 19.
 
-This works as 18.x already backported changes to UnresolveFunction aligning it with 4.2.0, making them (as of 19.2.4) compatible.
+It requires the 4.3.0.oss runtime for it's OSS testing counterpart as 4.3 changes both Lambda isStateful defaults and HigherOrderFunction compilation, and is correctly enforcing interpreted mode behaviours not compatible with Quality versions below 0.3.
 
 ## Running on Databricks Runtime 18 LTS
 
